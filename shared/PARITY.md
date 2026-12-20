@@ -22,7 +22,7 @@ nothing about pixels, deliberately.
 | `Core/ScanAccumulator.swift` | `core/ScanAccumulator.kt` | `fixtures/scanning/` | **done** — 2 fixtures, vote counts and all |
 | `Core/RecallGlossary.swift` | `core/RecallGlossary.kt` | `fixtures/glossary/` | **done** — 3 tests green |
 | `Core/MedlinePlus.swift` | — | — | not started |
-| `Core/RecallStore.swift` | — | — | not started |
+| `Core/RecallStore.swift` | `core/RecallStore.kt` | — | **done** — list, check state and cache |
 | `Core/BackgroundRefresh.swift` | — | — | not started — WorkManager, not a port |
 | `Core/NotificationRouter.swift` | — | — | not started |
 
@@ -59,6 +59,15 @@ pin iOS too.
 Worth knowing what the rule costs: `zinc`, `urea`, `senna` and `mesna` are real
 generics suppressed by the same length check. That is iOS's tradeoff and
 Android matches it rather than quietly improving on it.
+
+**Android stores the medication list in a JSON file, not Room yet.**
+`data/MedicationStore.kt` writes the list to the app's private storage. Room is
+still the intended destination and the mapping table says so, but the shape of
+what's stored is still moving — the scanning fields and whatever notifications
+need aren't settled — and a schema with migrations is worth having only once it
+stops changing. The store is one file behind a two-method interface, so swapping
+it is contained. Nothing about the privacy promise changes either way: the file
+never leaves the phone.
 
 **Background checks are not a port.** `BGAppRefreshTask` has no Android
 equivalent worth imitating. WorkManager gives real scheduling guarantees where
@@ -144,7 +153,7 @@ re-recorded with it.
 | iOS | Android |
 |---|---|
 | SwiftUI | Jetpack Compose |
-| SwiftData | Room |
+| SwiftData | a JSON file for now, Room later — see below |
 | `@AppStorage` | DataStore |
 | VisionKit `DataScannerViewController` | CameraX + ML Kit Text Recognition |
 | GS1 barcode payloads | ML Kit Barcode Scanning (AIs still parsed by us) |

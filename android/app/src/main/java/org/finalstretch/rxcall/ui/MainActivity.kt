@@ -2,125 +2,104 @@ package org.finalstretch.rxcall.ui
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.safeDrawingPadding
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
-import org.finalstretch.rxcall.core.MatchConfidence
-import org.finalstretch.rxcall.core.Medication
-import org.finalstretch.rxcall.core.OpenFDAClient
-import org.finalstretch.rxcall.core.RecallMatch
-import org.finalstretch.rxcall.core.RecallMatcher
+import org.finalstretch.rxcall.core.DrugIndex
+import org.finalstretch.rxcall.core.RecallGlossary
+import org.finalstretch.rxcall.core.RecallStore
+import org.finalstretch.rxcall.data.MedicationStore
+import java.io.File
 
-/**
- * Still a placeholder — Material 3 screens come once `RecallStore` is across.
- * What it does now is run the ported Core end to end on a real device: fetch
- * live recalls from openFDA and grade them with `RecallMatcher`, so the
- * matching can be seen working rather than only asserted in a JVM test.
- */
 class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { MaterialTheme { Surface { CoreCheck() } } }
-    }
-}
 
-@Composable
-private fun CoreCheck() {
-    // The recall that found the openfda.product_ndc bug: this NDC appears only
-    // in the structured field, never in the product description.
-    val medication = remember {
-        Medication(
-            name = "Xanax XR",
-            genericName = "alprazolam",
-            ndc = "58151-505-60",
-            strength = "3 mg",
-        )
-    }
+        val glossary = RecallGlossary.fromJson(asset("glossary.json"))
+        val index = DrugIndex.fromJson(asset("drug-index.json"))
+        val store = RecallStore(MedicationStore(File(filesDir, "medications.json")))
 
-    var matches by remember { mutableStateOf<List<RecallMatch>?>(null) }
-    var error by remember { mutableStateOf<String?>(null) }
-
-    LaunchedEffect(Unit) {
-        try {
-            val recalls = withContext(Dispatchers.IO) {
-                OpenFDAClient().ongoingRecalls(medication)
-            }
-            matches = RecallMatcher.matches(medication, recalls)
-        } catch (e: Exception) {
-            error = e.message ?: e.javaClass.simpleName
-        }
-    }
-
-    Column(
-        Modifier
-            .safeDrawingPadding()
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-    ) {
-        Text(medication.name, style = MaterialTheme.typography.headlineMedium)
-        Text(
-            "NDC ${medication.ndc} · ${medication.strength}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        Spacer(Modifier.height(16.dp))
-
-        when {
-            error != null -> Text("Couldn't check: $error")
-            matches == null -> Text("Checking the FDA's recall list…")
-            matches!!.isEmpty() -> Text("No ongoing recalls.")
-            else -> LazyColumn {
-                items(matches!!) { match ->
-                    MatchRow(match)
-                    HorizontalDivider()
-                }
+        setContent {
+            MaterialTheme {
+                Surface { Rxcall(store, index, glossary) }
             }
         }
     }
+
+    private fun asset(name: String) =
+        assets.open(name).bufferedReader().use { it.readText() }
 }
 
+/**
+ * Four screens and the system back gesture. A nav graph would buy route
+ * parsing and deep links that nothing here needs yet; when notifications land
+ * and a tap has to open one recall, that's the point to reach for one.
+ */
 @Composable
-private fun MatchRow(match: RecallMatch) {
-    Column(Modifier.fillMaxWidth().padding(vertical = 12.dp)) {
-        Text(
-            match.confidence.label,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            color = if (match.confidence == MatchConfidence.NDC) {
-                MaterialTheme.colorScheme.error
+private fun Rxcall(store: RecallStore, index: DrugIndex, glossary: RecallGlossary) {
+    var screen by remember { mutableStateOf<Screen>(Screen.Home) }
+
+    BackHandler(enabled = screen != Screen.Home) {
+        screen = when (val current = screen) {
+            is Screen.Recall -> Screen.Detail(current.medicationId)
+            else -> Screen.Home
+        }
+    }
+
+    when (val current = screen) {
+        Screen.Home -> HomeScreen(
+            store = store,
+            onAdd = { screen = Screen.Add },
+            onOpen = { screen = Screen.Detail(it.id) },
+        )
+
+        Screen.Add -> AddMedicationScreen(
+            index = index,
+            onBack = { screen = Screen.Home },
+            onSave = { store.add(it); screen = Screen.Home },
+        )
+
+        is Screen.Detail -> {
+            // The medication can vanish underneath this screen if it was
+            // deleted, so resolve it every recomposition rather than holding it.
+            val medication = store.find(current.medicationId)
+            if (medication == null) {
+                screen = Screen.Home
             } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-        )
-        Text(
-            match.recall.productDescription.take(110),
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Text(
-            "${match.recall.classificationSummary.title} · ${match.recall.recallNumber}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
+                MedicationDetailScreen(
+                    store = store,
+                    medication = medication,
+                    onBack = { screen = Screen.Home },
+                    onOpenRecall = {
+                        store.markSeen(it, medication)
+                        screen = Screen.Recall(medication.id, it.recall.recallNumber)
+                    },
+                    onDelete = { store.remove(medication); screen = Screen.Home },
+                )
+            }
+        }
+
+        is Screen.Recall -> {
+            val medication = store.find(current.medicationId)
+            val match = medication
+                ?.let { store.matches(it) }
+                ?.firstOrNull { it.recall.recallNumber == current.recallNumber }
+            if (match == null) {
+                screen = Screen.Home
+            } else {
+                RecallDetailScreen(
+                    match = match,
+                    glossary = glossary,
+                    onBack = { screen = Screen.Detail(current.medicationId) },
+                )
+            }
+        }
     }
 }
