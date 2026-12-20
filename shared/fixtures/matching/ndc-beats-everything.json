@@ -1,7 +1,7 @@
 {
   "expected" : [
     {
-      "confidence" : "name",
+      "confidence" : "ndc",
       "mentionsStrength" : true,
       "recallNumber" : "D-0444-2026"
     },
