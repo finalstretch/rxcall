@@ -16,8 +16,8 @@ nothing about pixels, deliberately.
 
 | iOS | Android | Pinned by | Status |
 |---|---|---|---|
-| `Core/Models.swift` | — | `fixtures/matching/` | not started |
-| `Core/OpenFDAClient.swift` (`RecallMatcher`) | — | `fixtures/matching/` | not started |
+| `Core/Models.swift` | `core/Models.kt` | `fixtures/matching/` | **done** |
+| `Core/OpenFDAClient.swift` (`RecallMatcher`) | `core/RecallMatcher.kt` | `fixtures/matching/` | **done** — matcher only; the network half is not ported |
 | `Core/DrugIndex.swift` | — | — | not started |
 | `Core/ScanAccumulator.swift` | — | `fixtures/scanning/` | not started |
 | `Core/RecallGlossary.swift` | `core/RecallGlossary.kt` | `fixtures/glossary/` | **done** — 3 tests green |
@@ -34,6 +34,17 @@ from it* by `tools/record_fixtures.sh`, and Android reads the JSON. Two copies
 is not the end state — iOS should read the JSON too — but that means editing a
 shipped, approved app, so it waits for its own PR and its own review.
 `fixtures/glossary/` catches any drift between them in the meantime.
+
+**Sorting ties resolve by input order, and only Kotlin promises that.**
+`RecallMatcher`'s comparator has four keys; recalls that tie on all four keep
+the order the API returned them in. Kotlin's `sortedWith` is a stable sort and
+guarantees this. Swift's `sorted(by:)` does not — it is an introsort, and only
+happens to be stable at the list sizes one medication produces, because small
+ranges fall to insertion sort. `fixtures/matching/plain-name-sorts-newest-first`
+pins the current behaviour (three fully-tied 2023 recalls in input order), so
+if a future Swift release changes the threshold the fixture will catch it. Not
+worth working around today; worth knowing it is luck and not contract on the
+iOS side.
 
 **Background checks are not a port.** `BGAppRefreshTask` has no Android
 equivalent worth imitating. WorkManager gives real scheduling guarantees where
@@ -79,6 +90,19 @@ Fix is one line — `CodingKeys` on `OpenFDA`, or `convertFromSnakeCase` on the
 decoder — but it changes matching behaviour in a shipped medical app, so it
 wants its own PR and its own review rather than riding along with a repo
 restructure.
+
+**Android implements the correct behaviour as of the `RecallMatcher` port.**
+`Recall.allNdcs` reads the structured field, so Android grades
+`D-0444-2026` as `ndc` where the recorded iOS value is `name`. That one
+mismatch is declared by name in `RecallMatcherFixtureTest.knownDivergences`,
+with the reason, and asserted in both directions: the test fails if Android
+stops producing the correct value *and* if iOS stops producing the divergent
+one. So when iOS is fixed and the fixture is re-recorded, the suite goes red
+until the entry is deleted — the divergence can't outlive the bug quietly.
+
+Nothing else in `fixtures/matching/` diverges: all four fixtures agree on the
+*ordering*, and on this fixture only the confidence grade differs, because the
+strength match already put that recall first.
 
 ## Open question — “Lack of Assurance of Sterility”
 

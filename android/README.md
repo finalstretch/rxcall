@@ -1,7 +1,9 @@
 # android/
 
-Scaffolded, building, and one Core file ported. `RecallGlossary` is done and
-green against the fixtures; everything else is listed in `shared/PARITY.md`.
+Scaffolded, building, and three Core files ported — `RecallGlossary`,
+`Models` and `RecallMatcher`, green against the recorded fixtures. What's left
+is listed in `shared/PARITY.md`, along with the one place Android deliberately
+disagrees with iOS and why.
 
 ```
 ./gradlew test            run the fixture tests
