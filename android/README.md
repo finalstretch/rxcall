@@ -1,7 +1,8 @@
 # android/
 
-Scaffolded, building, and three Core files ported — `RecallGlossary`,
-`Models` and `RecallMatcher`, green against the recorded fixtures. What's left
+Scaffolded, building, running on the emulator, and five Core files ported —
+`RecallGlossary`, `Models`, `RecallMatcher`, `DrugIndex` and `ScanAccumulator`,
+green against the recorded fixtures. What's left
 is listed in `shared/PARITY.md`, along with the one place Android deliberately
 disagrees with iOS and why.
 

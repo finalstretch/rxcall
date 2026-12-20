@@ -18,8 +18,8 @@ nothing about pixels, deliberately.
 |---|---|---|---|
 | `Core/Models.swift` | `core/Models.kt` | `fixtures/matching/` | **done** |
 | `Core/OpenFDAClient.swift` (`RecallMatcher`) | `core/RecallMatcher.kt` | `fixtures/matching/` | **done** — matcher only; the network half is not ported |
-| `Core/DrugIndex.swift` | — | — | not started |
-| `Core/ScanAccumulator.swift` | — | `fixtures/scanning/` | not started |
+| `Core/DrugIndex.swift` | `core/DrugIndex.kt` | `fixtures/scanning/` (indirectly) | **done** |
+| `Core/ScanAccumulator.swift` | `core/ScanAccumulator.kt` | `fixtures/scanning/` | **done** — 2 fixtures, vote counts and all |
 | `Core/RecallGlossary.swift` | `core/RecallGlossary.kt` | `fixtures/glossary/` | **done** — 3 tests green |
 | `Core/MedlinePlus.swift` | — | — | not started |
 | `Core/RecallStore.swift` | — | — | not started |
@@ -36,8 +36,9 @@ shipped, approved app, so it waits for its own PR and its own review.
 `fixtures/glossary/` catches any drift between them in the meantime.
 
 **Sorting ties resolve by input order, and only Kotlin promises that.**
-`RecallMatcher`'s comparator has four keys; recalls that tie on all four keep
-the order the API returned them in. Kotlin's `sortedWith` is a stable sort and
+`RecallMatcher`, `DrugIndex.suggestions` and `ScanAccumulator.candidates` all
+sort on a few keys and leave full ties alone; the tied items keep the order
+they came in. Kotlin's `sortedWith` is a stable sort and
 guarantees this. Swift's `sorted(by:)` does not — it is an introsort, and only
 happens to be stable at the list sizes one medication produces, because small
 ranges fall to insertion sort. `fixtures/matching/plain-name-sorts-newest-first`
@@ -45,6 +46,19 @@ pins the current behaviour (three fully-tied 2023 recalls in input order), so
 if a future Swift release changes the threshold the fixture will catch it. Not
 worth working around today; worth knowing it is luck and not contract on the
 iOS side.
+
+**One `DrugIndex` rule is ported but not pinned.** `matches(inText:)` ignores
+any generic name shorter than six characters, because the index carries
+malformed records whose whole name is an ordinary word — `cough`, `bloom`,
+`ollm` — and they would match a cough syrup label. Neither scanning fixture
+contains such a word, so deleting the rule from the Kotlin leaves the fixtures
+green. Checked, by deleting it. There's a Kotlin-side unit test holding it in
+the meantime, marked as such, but a recorded fixture would be better and would
+pin iOS too.
+
+Worth knowing what the rule costs: `zinc`, `urea`, `senna` and `mesna` are real
+generics suppressed by the same length check. That is iOS's tradeoff and
+Android matches it rather than quietly improving on it.
 
 **Background checks are not a port.** `BGAppRefreshTask` has no Android
 equivalent worth imitating. WorkManager gives real scheduling guarantees where
