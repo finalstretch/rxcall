@@ -1,10 +1,9 @@
 # android/
 
-Scaffolded, building, running on the emulator, and five Core files ported —
-`RecallGlossary`, `Models`, `RecallMatcher`, `DrugIndex` and `ScanAccumulator`,
-green against the recorded fixtures. What's left
-is listed in `shared/PARITY.md`, along with the one place Android deliberately
-disagrees with iOS and why.
+Scaffolded, building, running on the emulator, and six Core files ported —
+`RecallGlossary`, `Models`, `RecallMatcher`, `OpenFDAClient`, `DrugIndex` and
+`ScanAccumulator`, green against the recorded fixtures. What's left is listed in
+`shared/PARITY.md`. Nothing diverges from iOS at the moment.
 
 ```
 ./gradlew test            run the fixture tests
@@ -12,8 +11,10 @@ disagrees with iOS and why.
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-The UI is a placeholder that shows one glossary explanation, so the app builds
-and runs on a device. Real screens come once Core is ported.
+The UI is still a placeholder: it fetches live recalls for one hard-coded
+medication and grades them with the ported matcher, so Core can be seen working
+on a device rather than only asserted in a JVM test. Real Material 3 screens
+come once `RecallStore` is across.
 
 ## Setup — already done on this machine
 
