@@ -14,43 +14,15 @@ import java.io.File
  * exact medications and recalls and wrote down what came back, so "it looks
  * equivalent" is not the bar. A failure here means the two apps would put a
  * different recall at the top of the same person's screen.
+ *
+ * These expectations were re-recorded after `openfda.product_ndc` was fixed on
+ * iOS, so there is nothing left for the two platforms to disagree about. The
+ * declared-divergence machinery this test used to carry is gone with the bug.
  */
 class RecallMatcherFixtureTest {
 
     private val sharedDir = File("../shared")
     private val gson = Gson()
-
-    /**
-     * Where Android deliberately disagrees with what iOS produced.
-     *
-     * `shared/PARITY.md` records that `openfda.product_ndc` never decodes on
-     * iOS, so an NDC the person entered is missed whenever the recall keeps it
-     * in the structured field instead of spelling it out in its description.
-     * Android implements the correct behaviour, which means one recorded value
-     * cannot match — and that mismatch is pinned here by name rather than
-     * waved through, so it stays a decision somebody made.
-     *
-     * This asserts in both directions. When iOS is fixed and the fixture is
-     * re-recorded, iOS will start producing `ndc`, this entry will stop
-     * describing reality, and the test fails until it is deleted.
-     */
-    private val knownDivergences: Map<String, List<Divergence>> = mapOf(
-        "ndc-beats-everything" to listOf(
-            Divergence(
-                recallNumber = "D-0444-2026",
-                iosConfidence = "name",
-                androidConfidence = "ndc",
-                because = "iOS never reads openfda.product_ndc; see shared/PARITY.md",
-            ),
-        ),
-    )
-
-    private data class Divergence(
-        val recallNumber: String,
-        val iosConfidence: String,
-        val androidConfidence: String,
-        val because: String,
-    )
 
     @Test
     fun `every matching fixture produces the ordering iOS produced`() {
@@ -60,8 +32,6 @@ class RecallMatcherFixtureTest {
             .orEmpty()
 
         assertTrue("no fixtures found under shared/fixtures/matching", fixtures.isNotEmpty())
-
-        val divergencesSeen = mutableSetOf<Pair<String, String>>()
 
         for (file in fixtures) {
             val fixture = gson.fromJson(file.readText(), JsonObject::class.java)
@@ -85,8 +55,6 @@ class RecallMatcherFixtureTest {
                 actual.map { it.recall.recallNumber },
             )
 
-            val divergences = knownDivergences[name].orEmpty()
-
             for ((i, want) in expected.withIndex()) {
                 val row = want.asJsonObject
                 val recallNumber = row.get("recallNumber").asString
@@ -97,42 +65,13 @@ class RecallMatcherFixtureTest {
                     row.get("mentionsStrength").asBoolean,
                     got.mentionsStrength,
                 )
-
-                val iosConfidence = row.get("confidence").asString
-                val divergence = divergences.firstOrNull { it.recallNumber == recallNumber }
-
-                if (divergence == null) {
-                    assertEquals(
-                        "$name / $recallNumber: confidence",
-                        iosConfidence,
-                        got.confidence.recorded,
-                    )
-                } else {
-                    // Both halves, so a stale entry can't sit here unnoticed.
-                    assertEquals(
-                        "$name / $recallNumber: iOS no longer produces the divergent value — " +
-                            "was the fixture re-recorded? If iOS is fixed, delete this entry " +
-                            "from knownDivergences (${divergence.because})",
-                        divergence.iosConfidence,
-                        iosConfidence,
-                    )
-                    assertEquals(
-                        "$name / $recallNumber: Android should produce the correct value " +
-                            "(${divergence.because})",
-                        divergence.androidConfidence,
-                        got.confidence.recorded,
-                    )
-                    divergencesSeen += name to recallNumber
-                }
+                assertEquals(
+                    "$name / $recallNumber: confidence",
+                    row.get("confidence").asString,
+                    got.confidence.recorded,
+                )
             }
         }
-
-        val declared = knownDivergences.flatMap { (name, ds) -> ds.map { name to it.recallNumber } }
-        assertEquals(
-            "a declared divergence was never exercised — the fixture it names is gone or renamed",
-            declared.toSet(),
-            divergencesSeen,
-        )
     }
 
     @Test

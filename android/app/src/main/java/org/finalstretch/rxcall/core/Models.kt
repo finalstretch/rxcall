@@ -4,6 +4,7 @@ import com.google.gson.annotations.SerializedName
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import java.util.UUID
 
 /**
  * A medication the person takes. Stored on device only — see the root
@@ -15,7 +16,10 @@ import java.util.Locale
  * its fixtures don't depend on a database.
  */
 data class Medication(
-    val name: String,
+    // Every parameter has a default so Kotlin synthesises a no-arg constructor.
+    // Without one, Gson allocates the object unsafely and the defaults below
+    // are never applied, which would leave the lists null at runtime.
+    val name: String = "",
     /**
      * Generic name when the person picked a brand from the index, so recalls
      * listed under the ingredient are found too.
@@ -33,7 +37,25 @@ data class Medication(
     val lotNumber: String? = null,
     /** Strength as printed, e.g. "500 mg". Used to rank recalls that mention it. */
     val strength: String? = null,
+
+    val id: String = UUID.randomUUID().toString(),
+    val addedAt: Long = System.currentTimeMillis(),
+
+    /**
+     * The last successful check and what it returned, so the app has something
+     * to show offline and can tell a new recall from one already seen. Held on
+     * the medication, exactly as SwiftData holds it on iOS.
+     */
+    val lastCheckedAt: Long? = null,
+    val cachedRecalls: List<Recall> = emptyList(),
+    val seenRecallNumbers: List<String> = emptyList(),
 ) {
+    fun hasSeen(recall: Recall): Boolean = recall.recallNumber in seenRecallNumbers
+
+    fun markingSeen(recall: Recall): Medication =
+        if (hasSeen(recall)) this
+        else copy(seenRecallNumbers = seenRecallNumbers + recall.recallNumber)
+
     /** Names worth searching the recall feed for. */
     val searchTerms: List<String>
         get() {

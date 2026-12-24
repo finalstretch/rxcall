@@ -17,12 +17,12 @@ nothing about pixels, deliberately.
 | iOS | Android | Pinned by | Status |
 |---|---|---|---|
 | `Core/Models.swift` | `core/Models.kt` | `fixtures/matching/` | **done** |
-| `Core/OpenFDAClient.swift` (`RecallMatcher`) | `core/RecallMatcher.kt` | `fixtures/matching/` | **done** — matcher only; the network half is not ported |
+| `Core/OpenFDAClient.swift` | `core/OpenFDAClient.kt` + `core/RecallMatcher.kt` | `fixtures/matching/` | **done** — matcher pinned by fixtures; the fetch is not, it only has to fetch |
 | `Core/DrugIndex.swift` | `core/DrugIndex.kt` | `fixtures/scanning/` (indirectly) | **done** |
 | `Core/ScanAccumulator.swift` | `core/ScanAccumulator.kt` | `fixtures/scanning/` | **done** — 2 fixtures, vote counts and all |
 | `Core/RecallGlossary.swift` | `core/RecallGlossary.kt` | `fixtures/glossary/` | **done** — 3 tests green |
 | `Core/MedlinePlus.swift` | — | — | not started |
-| `Core/RecallStore.swift` | — | — | not started |
+| `Core/RecallStore.swift` | `core/RecallStore.kt` | — | **done** — list, check state and cache |
 | `Core/BackgroundRefresh.swift` | — | — | not started — WorkManager, not a port |
 | `Core/NotificationRouter.swift` | — | — | not started |
 
@@ -60,6 +60,15 @@ Worth knowing what the rule costs: `zinc`, `urea`, `senna` and `mesna` are real
 generics suppressed by the same length check. That is iOS's tradeoff and
 Android matches it rather than quietly improving on it.
 
+**Android stores the medication list in a JSON file, not Room yet.**
+`data/MedicationStore.kt` writes the list to the app's private storage. Room is
+still the intended destination and the mapping table says so, but the shape of
+what's stored is still moving — the scanning fields and whatever notifications
+need aren't settled — and a schema with migrations is worth having only once it
+stops changing. The store is one file behind a two-method interface, so swapping
+it is contained. Nothing about the privacy promise changes either way: the file
+never leaves the phone.
+
 **Background checks are not a port.** `BGAppRefreshTask` has no Android
 equivalent worth imitating. WorkManager gives real scheduling guarantees where
 iOS gives none, so Android's checks will be more reliable, not merely
@@ -68,55 +77,43 @@ that lives in `RecallMatcher` and is pinned by fixtures.
 
 ## Bugs the fixtures pin — do not reproduce these on Android
 
-Expected values are recorded from the shipped iOS code, so a bug in iOS
-becomes a bug written into the contract. When one is found, it gets recorded
-here rather than quietly fixed in the fixture, because the fixture's job is to
-describe what iOS does. Android should implement the **correct** behaviour and
-the fixture should be re-recorded once iOS is fixed.
+Expected values are recorded from the shipped iOS code, so a bug in iOS becomes
+a bug written into the contract. When one is found it gets recorded here rather
+than quietly fixed in the fixture, because the fixture's job is to describe what
+iOS does. Android implements the **correct** behaviour and the fixture is
+re-recorded once iOS is fixed.
 
-### `openfda.product_ndc` is never read (found 2026-11-22)
+None open right now.
 
-`Recall.OpenFDA` declares `brandName`, `genericName` and `productNdc` in
+### ~~`openfda.product_ndc` is never read~~ — found 2026-11-22, fixed 2026-12-20
+
+`Recall.OpenFDA` declared `brandName`, `genericName` and `productNdc` in
 camelCase with no `CodingKeys`, and `OpenFDAClient` uses a plain `JSONDecoder`
 with no key strategy. openFDA sends `brand_name`, `generic_name` and
-`product_ndc`, so every one of those decodes as `nil`. `openfda` itself is
+`product_ndc`, so every one of those decoded as `nil`. `openfda` itself was
 present, which is why nothing ever looked wrong.
 
-The effect is on `Recall.allNDCs`, which unions the structured field with NDCs
-parsed out of `product_description`. Only the text path works. So an NDC the
-person entered matches **only when the recall spells it out in its description**,
-and silently misses when it lives in the structured field — which is the
-reliable one.
+The effect was on `Recall.allNDCs`, which unions the structured field with NDCs
+parsed out of `product_description`. Only the text path worked. So an NDC the
+person entered matched **only when the recall spelled it out in its
+description**, and was silently missed when it lived in the structured field —
+the reliable one.
 
-Two fixtures hold both halves:
+Fixed by adding `CodingKeys` to `OpenFDA`. Exactly one recorded value moved:
 
-| Fixture | NDC lives in | Recorded result |
-|---|---|---|
-| `matching/ndc-written-into-the-description` | `product_description` | `ndc` — correct |
-| `matching/ndc-beats-everything` | `openfda.product_ndc` | `name` — **wrong** |
+| Fixture | NDC lives in | Was | Now |
+|---|---|---|---|
+| `matching/ndc-written-into-the-description` | `product_description` | `ndc` | `ndc` — unchanged |
+| `matching/ndc-beats-everything` | `openfda.product_ndc` | `name` | `ndc` |
 
-In the four alprazolam recalls those fixtures use, one of four carries its NDC
-only in the structured field, and it's the current 2026 Xanax XR recall. The
-cost is a "Recall matches your bottle" that shows up as a mere "possible
-match", on the one signal the app treats as certain.
+Every other fixture re-recorded byte-identical, which is the evidence that the
+change was contained: the glossary, both scanning fixtures and the other three
+matching fixtures were untouched.
 
-Fix is one line — `CodingKeys` on `OpenFDA`, or `convertFromSnakeCase` on the
-decoder — but it changes matching behaviour in a shipped medical app, so it
-wants its own PR and its own review rather than riding along with a repo
-restructure.
-
-**Android implements the correct behaviour as of the `RecallMatcher` port.**
-`Recall.allNdcs` reads the structured field, so Android grades
-`D-0444-2026` as `ndc` where the recorded iOS value is `name`. That one
-mismatch is declared by name in `RecallMatcherFixtureTest.knownDivergences`,
-with the reason, and asserted in both directions: the test fails if Android
-stops producing the correct value *and* if iOS stops producing the divergent
-one. So when iOS is fixed and the fixture is re-recorded, the suite goes red
-until the entry is deleted — the divergence can't outlive the bug quietly.
-
-Nothing else in `fixtures/matching/` diverges: all four fixtures agree on the
-*ordering*, and on this fixture only the confidence grade differs, because the
-strength match already put that recall first.
+Seen end to end on both platforms with the live 2026 Xanax XR recall
+(`D-0444-2026`), whose NDC `58151-505` appears only in the structured field:
+"4 possible matches — check lot numbers" became "Recall matches your bottle",
+and Android produced the same ordering and the same grades.
 
 ## Open question — “Lack of Assurance of Sterility”
 
@@ -156,7 +153,7 @@ re-recorded with it.
 | iOS | Android |
 |---|---|
 | SwiftUI | Jetpack Compose |
-| SwiftData | Room |
+| SwiftData | a JSON file for now, Room later — see below |
 | `@AppStorage` | DataStore |
 | VisionKit `DataScannerViewController` | CameraX + ML Kit Text Recognition |
 | GS1 barcode payloads | ML Kit Barcode Scanning (AIs still parsed by us) |

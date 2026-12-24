@@ -70,6 +70,17 @@ struct Recall: Codable, Identifiable, Hashable {
         let brandName: [String]?
         let genericName: [String]?
         let productNdc: [String]?
+
+        // openFDA sends these in snake_case. Without this they decoded as nil
+        // every time, which went unnoticed because `openfda` itself was
+        // present. The effect was on `allNDCs`: an NDC the person entered only
+        // matched when the recall spelled it out in its description, and was
+        // silently missed when it lived here — the more reliable of the two.
+        enum CodingKeys: String, CodingKey {
+            case brandName = "brand_name"
+            case genericName = "generic_name"
+            case productNdc = "product_ndc"
+        }
     }
 
     var id: String { recallNumber }

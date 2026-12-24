@@ -36,6 +36,10 @@ struct RxcallApp: App {
 /// Launch with `-demo metformin,lisinopril` to start with those medications,
 /// skip the first-run notice, and run a check immediately. For screenshots
 /// and simulator runs from the command line; compiled out of release builds.
+///
+/// A medication can carry the NDC off its bottle: `-demo "Xanax XR@58151-505-60"`.
+/// That's the one input that makes a match certain rather than possible, so
+/// it's the only way to see that path without typing into the add form.
 enum Demo {
     static var isActive: Bool { medicationNames != nil }
 
@@ -62,11 +66,19 @@ enum Demo {
         return args[i + 1]
     }
 
-    static var medicationNames: [String]? {
+    /// Each entry is a name, optionally followed by `@` and the NDC on the bottle.
+    static var medications: [(name: String, ndc: String?)]? {
         let args = ProcessInfo.processInfo.arguments
         guard let i = args.firstIndex(of: "-demo"), i + 1 < args.count else { return nil }
-        return args[i + 1].split(separator: ",").map { $0.trimmingCharacters(in: .whitespaces) }
+        return args[i + 1].split(separator: ",").map { field in
+            let parts = field.split(separator: "@", maxSplits: 1)
+            let name = parts[0].trimmingCharacters(in: .whitespaces)
+            let ndc = parts.count > 1 ? parts[1].trimmingCharacters(in: .whitespaces) : nil
+            return (name, ndc)
+        }
     }
+
+    static var medicationNames: [String]? { medications?.map(\.name) }
 
     @MainActor
     static func seedIfRequested(into container: ModelContainer) {
@@ -74,17 +86,18 @@ enum Demo {
             UserDefaults.standard.set(true, forKey: "hasSeenNotice")
             UserDefaults.standard.set(false, forKey: "hasSeenScanTutorial")
         }
-        guard let names = medicationNames else { return }
+        guard let requested = medications else { return }
         UserDefaults.standard.set(true, forKey: "hasSeenNotice")
         let context = container.mainContext
         let existing = (try? context.fetch(FetchDescriptor<Medication>())) ?? []
-        for name in names {
+        for (name, ndc) in requested {
             // Resolve through the index the way picking a suggestion would.
             let entry = DrugIndex.shared.suggestions(for: name, limit: 1).first
             let resolved = entry?.displayName ?? name
             if existing.contains(where: { $0.name.caseInsensitiveCompare(resolved) == .orderedSame }) { continue }
             context.insert(Medication(name: entry?.displayName ?? name,
-                                      genericName: entry?.searchTerms.last))
+                                      genericName: entry?.searchTerms.last,
+                                      ndc: ndc))
         }
     }
 }
